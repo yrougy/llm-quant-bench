@@ -274,7 +274,7 @@ for MODEL_FILE in $MODELS; do
     HTTP_DL="https://huggingface.co/${HF_REPO}/resolve/main/${MODEL_FILE}"
     LOCAL_PATH="${DOWNLOAD_DIR}/${HF_REPO}/${MODEL_FILE}"
     echo "[DOWN] $HTTP_DL"
-    mkdir -p "${DOWNLOAD_DIR}/${HF_REPO}"
+    mkdir -p $(dirname "${LOCAL_PATH}")
     wget -c "$HTTP_DL" -O "$LOCAL_PATH"
 
     # Detect llama-server version before starting it
