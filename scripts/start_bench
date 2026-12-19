@@ -260,8 +260,29 @@ if [[ -z "$MODELS" ]]; then
     exit 0
 fi
 
-for MODEL_FILE in $MODELS; do
-    echo "--- $MODEL_FILE ---"
+for REPO_FILE in $MODELS; do
+    # REPO_FILE is the path in the HF repo, possibly in a subdirectory and,
+    # for split models, the first shard (e.g. "UD-Q4_K_M/X-UD-Q4_K_M-00001-of-00002.gguf").
+    # MODEL_FILE is the logical model name used for done markers, log dirs and
+    # metadata: basename without the shard suffix (e.g. "X-UD-Q4_K_M.gguf"),
+    # so the extraction scripts keep parsing "{model}-{quant}.gguf" unchanged.
+    REPO_BASE=$(basename "$REPO_FILE")
+    SHARD_FILES=("$REPO_FILE")
+    if [[ "$REPO_BASE" =~ ^(.+)-([0-9]{5})-of-([0-9]{5})\.gguf$ ]]; then
+        MODEL_FILE="${BASH_REMATCH[1]}.gguf"
+        N_SHARDS=$((10#${BASH_REMATCH[3]}))
+        REPO_DIR=$(dirname "$REPO_FILE")
+        SHARD_FILES=()
+        for ((i = 1; i <= N_SHARDS; i++)); do
+            shard=$(printf '%s-%05d-of-%s.gguf' "${BASH_REMATCH[1]}" "$i" "${BASH_REMATCH[3]}")
+            [[ "$REPO_DIR" != "." ]] && shard="${REPO_DIR}/${shard}"
+            SHARD_FILES+=("$shard")
+        done
+    else
+        MODEL_FILE="$REPO_BASE"
+    fi
+
+    echo "--- $MODEL_FILE (${#SHARD_FILES[@]} file(s)) ---"
 
     # Skip if the done marker exists for this model
     if [[ -f "${DONE_MARKER_DIR}/${MODEL_FILE}_done" ]]; then
@@ -270,12 +291,24 @@ for MODEL_FILE in $MODELS; do
         continue
     fi
 
-    # Download (wget -c resumes interrupted downloads automatically)
-    HTTP_DL="https://huggingface.co/${HF_REPO}/resolve/main/${MODEL_FILE}"
-    LOCAL_PATH="${DOWNLOAD_DIR}/${HF_REPO}/${MODEL_FILE}"
-    echo "[DOWN] $HTTP_DL"
-    mkdir -p $(dirname "${LOCAL_PATH}")
-    wget -c "$HTTP_DL" -O "$LOCAL_PATH"
+    # Download every file of the model (wget -c resumes interrupted downloads).
+    # llama-server is pointed at the first shard and loads the others itself.
+    LOCAL_PATHS=()
+    download_ok=true
+    for f in "${SHARD_FILES[@]}"; do
+        HTTP_DL="https://huggingface.co/${HF_REPO}/resolve/main/${f}"
+        local_f="${DOWNLOAD_DIR}/${HF_REPO}/${f}"
+        LOCAL_PATHS+=("$local_f")
+        echo "[DOWN] $HTTP_DL"
+        mkdir -p "$(dirname "$local_f")"
+        wget -c "$HTTP_DL" -O "$local_f" || { download_ok=false; break; }
+    done
+    if [[ "$download_ok" != "true" ]]; then
+        echo "[ERR] Download failed for $MODEL_FILE, skipping."
+        echo ""
+        continue
+    fi
+    LOCAL_PATH="${LOCAL_PATHS[0]}"
 
     # Detect llama-server version before starting it
     LS_VERSION=$(get_llama_version)
@@ -302,9 +335,9 @@ for MODEL_FILE in $MODELS; do
     echo "[STOP] Stopping llama-server..."
     pkill llama-server 2>/dev/null || true
     if [[ "$KEEP_DOWNLOADS" == "true" ]]; then
-        echo "[DOWN] Keeping $LOCAL_PATH"
+        echo "[DOWN] Keeping ${LOCAL_PATHS[*]}"
     else
-        rm -f "$LOCAL_PATH"
+        rm -f "${LOCAL_PATHS[@]}"
     fi
     sleep 5
 
