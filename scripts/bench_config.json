@@ -1,7 +1,7 @@
 {
   "model": {
-    "hf_repo": "unsloth/Qwen3.6-27B-MTP-GGUF",
-    "hf_tokenizer": "Qwen/Qwen3.6-27B",
+    "hf_repo": "unsloth/Qwen4-35B-A3B-GGUF",
+    "hf_tokenizer": "Qwen/Qwen4-35B-A3B",
     "quant_exclude_pattern": "F16|F32|MTP|Q8"
   },
 
